@@ -10,7 +10,10 @@ use iced::widget::{
 use iced::{Color, Element, Length, Subscription, Task, Theme};
 use img_parts::jpeg::{Jpeg, JpegSegment};
 use img_parts::png::{Png, PngChunk};
+use little_exif::endian::Endian;
 use little_exif::exif_tag::ExifTag;
+use little_exif::exif_tag_format::ExifTagFormat;
+use little_exif::ifd::ExifTagGroup;
 use little_exif::metadata::Metadata;
 use little_exif::rational::uR64;
 use std::collections::HashSet;
@@ -38,7 +41,7 @@ const PNG_XMP_KEYWORD: &[u8] = b"XML:com.adobe.xmp\0";
 
 pub fn main() -> iced::Result {
     iced::application(ExifApp::default, ExifApp::update, ExifApp::view)
-        .title("EXIF + XMP Batch Editor v3.5")
+        .title("Image Metadata Batch Editor v3.6")
         .subscription(ExifApp::subscription)
         .theme(|_: &ExifApp| Theme::Dark)
         .font(LEXEND_REGULAR_BYTES)
@@ -222,7 +225,7 @@ impl ExifApp {
             }
         }
 
-        // 2. Read Extended Fields from XMP via img-parts
+        // 2. Read Extended Fields from XMP (PNG, JPEG, TIFF)
         if let Ok(file_bytes) = fs::read(path) {
             let ext = path
                 .extension()
@@ -231,7 +234,7 @@ impl ExifApp {
                 .to_lowercase();
 
             let xmp_string: Option<String> = if ext == "png" {
-                if let Ok(png) = Png::from_bytes(Bytes::from(file_bytes)) {
+                if let Ok(png) = Png::from_bytes(Bytes::from(file_bytes.clone())) {
                     png.chunks().iter().find_map(|chunk| {
                         if chunk.kind() == *b"iTXt" {
                             let raw = chunk.contents();
@@ -250,8 +253,19 @@ impl ExifApp {
                 } else {
                     None
                 }
+            } else if ext == "tif" || ext == "tiff" {
+                if let Some(pos) = file_bytes
+                    .windows(11)
+                    .position(|w| w == b"<x:xmpmeta " || w == b"<rdf:RDF ")
+                {
+                    std::str::from_utf8(&file_bytes[pos..])
+                        .ok()
+                        .map(|s| s.to_string())
+                } else {
+                    None
+                }
             } else {
-                if let Ok(jpeg) = Jpeg::from_bytes(Bytes::from(file_bytes)) {
+                if let Ok(jpeg) = Jpeg::from_bytes(Bytes::from(file_bytes.clone())) {
                     jpeg.segments().iter().find_map(|segment| {
                         let contents = segment.contents();
                         if contents.starts_with(XMP_HEADER) {
@@ -351,20 +365,21 @@ impl ExifApp {
         match message {
             Message::EventOccurred(Event::Keyboard(keyboard::Event::KeyPressed {
                 key, ..
-            })) => {
-                match key.as_ref() {
-                    Key::Character("a") | Key::Character("A") => {
-                        return self.update(Message::SelectAllFiles);
-                    }
-                    Key::Character("n") | Key::Character("N") | Key::Character("d") | Key::Character("D") => {
-                        return self.update(Message::DeselectAllFiles);
-                    }
-                    Key::Character("o") | Key::Character("O") => {
-                        return self.update(Message::SelectFolder);
-                    }
-                    _ => Task::none(),
+            })) => match key.as_ref() {
+                Key::Character("a") | Key::Character("A") => {
+                    return self.update(Message::SelectAllFiles);
                 }
-            }
+                Key::Character("n")
+                | Key::Character("N")
+                | Key::Character("d")
+                | Key::Character("D") => {
+                    return self.update(Message::DeselectAllFiles);
+                }
+                Key::Character("o") | Key::Character("O") => {
+                    return self.update(Message::SelectFolder);
+                }
+                _ => Task::none(),
+            },
             Message::EventOccurred(_) => Task::none(),
 
             Message::SelectFolder => Task::future(async {
@@ -383,7 +398,12 @@ impl ExifApp {
                             let path = entry.path();
                             if let Some(ext) = path.extension() {
                                 let ext_str = ext.to_string_lossy().to_lowercase();
-                                if ext_str == "jpg" || ext_str == "jpeg" || ext_str == "png" {
+                                if ext_str == "jpg"
+                                    || ext_str == "jpeg"
+                                    || ext_str == "png"
+                                    || ext_str == "tif"
+                                    || ext_str == "tiff"
+                                {
                                     self.file_list.push(path);
                                 }
                             }
@@ -588,29 +608,25 @@ impl ExifApp {
                             .set_tag(ExifTag::Artist(self.fields.credit_str.trim().to_string()));
                     }
 
-                    let _ = metadata.write_to_file(path);
+                    let ext = path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
 
-                    // --- STEP 2: Write Extended XMP via img-parts ---
-                    if let Ok(raw_bytes) = fs::read(path) {
-                        let ext = path
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .unwrap_or("")
-                            .to_lowercase();
+                    let people_list: Vec<&str> = final_people_raw
+                        .split(',')
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .collect();
 
-                        let people_list: Vec<&str> = final_people_raw
-                            .split(',')
-                            .map(|s| s.trim())
-                            .filter(|s| !s.is_empty())
-                            .collect();
+                    let people_rdf = people_list
+                        .iter()
+                        .map(|p| format!("<rdf:li>{}</rdf:li>", p))
+                        .collect::<String>();
 
-                        let people_rdf = people_list
-                            .iter()
-                            .map(|p| format!("<rdf:li>{}</rdf:li>", p))
-                            .collect::<String>();
-
-                        let xmp_xml = format!(
-                            r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+                    let xmp_xml = format!(
+                        r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5.6-c140">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about=""
@@ -630,9 +646,38 @@ impl ExifApp {
  </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>"#,
-                            final_city, final_state, final_country, final_sublocation, people_rdf
-                        );
+                        final_city, final_state, final_country, final_sublocation, people_rdf
+                    );
 
+                    // For TIFF, XMP is stored in Tag 0x02BC (XMLPacket) via little_exif
+                    if ext == "tif" || ext == "tiff" {
+                        // TIFF containers require ResolutionUnit (0x0128) to be present
+                        metadata.set_tag(ExifTag::ResolutionUnit(vec![2]));
+                        let xmp_bytes = xmp_xml.as_bytes().to_vec();
+                        if let Ok(xml_tag) = ExifTag::from_u16_with_data(
+                            0x02BC,
+                            &ExifTagFormat::UNDEF,
+                            &xmp_bytes,
+                            &Endian::Little,
+                            &ExifTagGroup::EXIF,
+                        ) {
+                            metadata.set_tag(xml_tag);
+                        }
+
+                        match metadata.write_to_file(path) {
+                            Ok(_) => success_count += 1,
+                            Err(e) => {
+                                eprintln!("Failed to write TIFF metadata for {:?}: {:?}", path, e);
+                                error_count += 1;
+                            }
+                        }
+                        continue;
+                    }
+
+                    let _ = metadata.write_to_file(path);
+
+                    // --- STEP 2: Write Extended XMP via img-parts for PNG / JPEG ---
+                    if let Ok(raw_bytes) = fs::read(path) {
                         let write_res = if ext == "png" {
                             if let Ok(mut png) = Png::from_bytes(Bytes::from(raw_bytes)) {
                                 let mut itxt_payload = Vec::new();
