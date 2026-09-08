@@ -22,7 +22,7 @@
 | Variable / Tag | Standard | Description |
 | :--- | :--- | :--- |
 | **DateTimeOriginal** | EXIF | Combined date and time when the original photograph was taken. |
-| **CreateDate** | EXIF | Date and time when the image was digitized or scanned. |
+| **DigitizedDate / CreateDate** | EXIF | Date and time when the physical photo print or negative was digitally scanned. |
 | **OffsetTimeOriginal** | EXIF | The UTC timezone offset corresponding to the original timestamp. |
 | **GPSLatitude / GPSLatitudeRef** | EXIF | Numerical latitude coordinate and hemisphere reference (`N` / `S`). |
 | **GPSLongitude / GPSLongitudeRef** | EXIF | Numerical longitude coordinate and hemisphere reference (`E` / `W`). |
