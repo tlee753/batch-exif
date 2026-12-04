@@ -1,6 +1,6 @@
 [package]
 name = "batch-exif"
-version = "0.1.0"
+version = "4.0.0"
 edition = "2024"
 
 [dependencies]
@@ -9,4 +9,10 @@ iced = { version = "0.14", features = ["image"] }
 imagesize = "0.15"
 img-parts = "0.4"
 little_exif = "0.6"
+quick-xml = "0.37"
 rfd = "0.17"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

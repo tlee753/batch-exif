@@ -12,7 +12,11 @@
 - This program helps edit `.jpg`, `.png`, and `.tiff` images to add EXIF and XMP data fields largely targeting genealogy
 - If multiple images are selected, only common metadata will be shown
 - If new metadata is input, it will be applied to all selected images
-- Any non-common fields between the images will remain the same
+- Any non-common fields between the images will remain the same (shown as "differs")
+- Erasing a field removes it from the images; the ✕ button also clears a field whose values differ
+- Only the fields you change are written; other EXIF and XMP data (ratings, keywords, etc.) is preserved
+- People are separated with semicolons, so names can contain commas (`Smith, John; Doe, Jane`)
+- Inputs are validated before anything is saved, and files are saved atomically
 
 ### Demo
 ![3.5](v3.5.png)
@@ -32,8 +36,13 @@
 | **photoshop:City** | XMP | City associated with the photo location. |
 | **photoshop:State** | XMP | State or province where the photo was taken. |
 | **photoshop:Country** | XMP | Country where the photo was taken. |
-| **iptcCore:Location** | XMP | Specific sub-location, venue, or landmark. |
+| **Iptc4xmpCore:Location** | XMP | Specific sub-location, venue, or landmark. |
 | **dc:subject** | XMP | Tagged list of people appearing in the photo, stored as an RDF bag (`<rdf:Bag>`). |
+
+### Tests
+```bash
+cargo test
+```
 
 ### Arch Windows Cross Compilation
 ```bash

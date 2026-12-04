@@ -360,13 +360,14 @@ dependencies = [
 
 [[package]]
 name = "batch-exif"
-version = "0.1.0"
+version = "4.0.0"
 dependencies = [
  "bytes",
  "iced",
  "imagesize",
  "img-parts",
  "little_exif",
+ "quick-xml 0.37.5",
  "rfd",
 ]
 
